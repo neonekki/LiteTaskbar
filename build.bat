@@ -17,14 +17,14 @@ if not defined VSDIR (
 call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 exit /b 1
 
-rc /nologo /fo TaskbarLite.res TaskbarLite.rc
+rc /nologo /fo LiteTaskbar.res LiteTaskbar.rc
 if errorlevel 1 exit /b 1
 
-cl /nologo /utf-8 /DUNICODE /D_UNICODE /O1 /MT /GS- /EHsc /LD TaskbarLiteTap.cpp /Fe:TaskbarLiteTap.dll /link /NODEFAULTLIB:MSVCRT user32.lib advapi32.lib RuntimeObject.lib WindowsApp.lib
+cl /nologo /utf-8 /std:c++20 /W4 /wd4100 /DUNICODE /D_UNICODE /O1 /MT /EHsc /LD LiteTaskbarTap.cpp /Fe:LiteTaskbarTap.dll /link /MANIFEST:EMBED,ID=2 "/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'" comctl32.lib user32.lib gdi32.lib advapi32.lib oleaut32.lib WindowsApp.lib
 if errorlevel 1 exit /b 1
 
-cl /nologo /utf-8 /DUNICODE /D_UNICODE /O1 /MT /GS- /EHsc TaskbarLite.cpp TaskbarLite.res /Fe:TaskbarLite.exe /link /SUBSYSTEM:WINDOWS user32.lib dwmapi.lib advapi32.lib comdlg32.lib uxtheme.lib gdi32.lib shell32.lib
+cl /nologo /utf-8 /std:c++20 /W4 /wd4100 /DUNICODE /D_UNICODE /O1 /MT /EHsc LiteTaskbar.cpp LiteTaskbar.res /Fe:LiteTaskbar.exe /link /SUBSYSTEM:WINDOWS user32.lib dwmapi.lib advapi32.lib comdlg32.lib uxtheme.lib gdi32.lib shell32.lib
 if errorlevel 1 exit /b 1
 
-del *.obj *.lib *.exp TaskbarLite.res 2>nul
+del *.obj *.lib *.exp LiteTaskbar.res 2>nul
 echo BUILD_OK

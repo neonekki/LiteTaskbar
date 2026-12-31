@@ -12,7 +12,7 @@
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;
 
-namespace winrt::TaskbarLiteSetup::implementation
+namespace winrt::LiteTaskbarSetup::implementation
 {
     App::App()
     {
@@ -21,7 +21,7 @@ namespace winrt::TaskbarLiteSetup::implementation
         {
             wchar_t path[MAX_PATH] = {};
             if (!GetTempPathW(MAX_PATH, path)) return;
-            if (wcscat_s(path, MAX_PATH, L"TaskbarLiteSetup.log") != 0) return;
+            if (wcscat_s(path, MAX_PATH, L"LiteTaskbarSetup.log") != 0) return;
             HANDLE f = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                                    OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (f == INVALID_HANDLE_VALUE) return;

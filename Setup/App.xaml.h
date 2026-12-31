@@ -2,7 +2,7 @@
 
 #include "App.xaml.g.h"
 
-namespace winrt::TaskbarLiteSetup::implementation
+namespace winrt::LiteTaskbarSetup::implementation
 {
     struct App : AppT<App>
     {

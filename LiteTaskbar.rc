@@ -1,0 +1,58 @@
+#include <windows.h>
+#include "resource.h"
+
+IDD_SETUP DIALOGEX 0, 0, 268, 384
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+EXSTYLE WS_EX_DLGMODALFRAME
+CAPTION "LiteTaskbar"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT           "Fallback settings dialog (use LiteTaskbarSetup.exe for all options and live preview).",
+                    IDC_NOTE, 12, 10, 244, 18
+
+    GROUPBOX        "Taskbar", IDC_TASKBAR_GROUP, 12, 32, 244, 124
+    LTEXT           "Shape:", IDC_SHAPE_LABEL, 24, 48, 36, 11
+    COMBOBOX        IDC_SHAPE_COMBO, 64, 46, 80, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Material:", IDC_MATERIAL_LABEL, 150, 48, 34, 11
+    COMBOBOX        IDC_MATERIAL_COMBO, 186, 46, 62, 70, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+
+    CONTROL         "Colour (for Solid):", IDC_TASKBAR_COLOR, "Button",
+                    BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 24, 68, 76, 11
+    EDITTEXT        IDC_TASKBAR_COLOR_EDIT, 102, 66, 54, 14, ES_AUTOHSCROLL | ES_UPPERCASE
+    PUSHBUTTON      "Pick...", IDC_TASKBAR_COLOR_PICK, 162, 65, 48, 16
+    CONTROL         "Clear", IDC_TASKBAR_CLEAR, "Button",
+                    BS_AUTORADIOBUTTON, 214, 68, 34, 11
+
+    LTEXT           "Opacity:", IDC_OPACITY_LABEL, 24, 88, 40, 11
+    EDITTEXT        IDC_OPACITY_EDIT, 66, 86, 34, 14, ES_NUMBER | ES_AUTOHSCROLL
+    LTEXT           "%  (0-100, used for Solid colour)", IDC_OPACITY_SUFFIX, 104, 88, 144, 11
+    CONTROL         "Remove the top separator line", IDC_SEPARATOR, "Button",
+                    BS_AUTOCHECKBOX | WS_GROUP | WS_TABSTOP, 24, 108, 216, 11
+
+    GROUPBOX        "Hover preview background", IDC_PREVIEW_GROUP, 12, 162, 244, 94
+    CONTROL         "Clear (see-through)", IDC_PREVIEW_CLEAR, "Button",
+                    BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 24, 176, 216, 11
+    CONTROL         "Windows default (grey)", IDC_PREVIEW_GRAY, "Button",
+                    BS_AUTORADIOBUTTON, 24, 190, 216, 11
+    CONTROL         "Colour:", IDC_PREVIEW_COLOR, "Button",
+                    BS_AUTORADIOBUTTON, 24, 204, 48, 11
+    EDITTEXT        IDC_PREVIEW_COLOR_EDIT, 74, 202, 54, 14, ES_AUTOHSCROLL | ES_UPPERCASE
+    PUSHBUTTON      "Pick...", IDC_PREVIEW_COLOR_PICK, 134, 201, 48, 16
+    LTEXT           "Opacity:", IDC_PREVIEW_OPACITY_LABEL, 24, 222, 40, 11
+    EDITTEXT        IDC_PREVIEW_OPACITY_EDIT, 66, 220, 34, 14, ES_NUMBER | ES_AUTOHSCROLL
+    LTEXT           "%  (000000 at 100% is solid black)", IDC_PREVIEW_OPACITY_SUFFIX, 104, 222, 144, 11
+
+    GROUPBOX        "Run mode", IDC_MODE_GROUP, 12, 262, 244, 46
+    CONTROL         "Lite - apply once and exit (no background process)", IDC_MODE_LITE, "Button",
+                    BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 24, 276, 220, 11
+    CONTROL         "Full - keep a small tray app for Explorer restarts", IDC_FULL_MODE, "Button",
+                    BS_AUTORADIOBUTTON, 24, 290, 220, 11
+
+    CONTROL         "Start LiteTaskbar with Windows", IDC_STARTUP, "Button",
+                    BS_AUTOCHECKBOX | WS_GROUP | WS_TABSTOP, 12, 316, 244, 11
+    LTEXT           "Lite mode leaves zero background processes running; full mode keeps one minimal tray app.",
+                    -1, 12, 332, 244, 20
+
+    DEFPUSHBUTTON   "Apply", IDOK, 154, 358, 48, 16
+    PUSHBUTTON      "Cancel", IDCANCEL, 206, 358, 50, 16
+END

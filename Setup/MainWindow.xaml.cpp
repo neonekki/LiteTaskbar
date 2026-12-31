@@ -1,11 +1,9 @@
-// TaskbarLiteSetup.exe - the WinUI 3 (Fluent) setup window.
-//
-// It writes the same HKCU\Software\TaskbarLite values TaskbarLiteTap.cpp reads and then hands
-// off to TaskbarLite.exe, which is the piece that actually touches the shell. It leaves a short
-// log in %TEMP%\TaskbarLiteSetup.log so a failure can be diagnosed without a debugger.
+// LiteTaskbarSetup.exe - WinUI 3 setup window with live preview.
+// Reads/writes HKCU\Software\LiteTaskbar via ../settings.h and invokes LiteTaskbar.exe.
 
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include "settings.h"
 
 #if __has_include("MainWindow.g.cpp")
 #include "MainWindow.g.cpp"
@@ -20,23 +18,15 @@ using namespace Microsoft::UI::Xaml;
 using namespace Microsoft::UI::Xaml::Controls;
 using namespace Microsoft::UI::Xaml::Media;
 
-namespace winrt::TaskbarLiteSetup::implementation
+namespace winrt::LiteTaskbarSetup::implementation
 {
     namespace
     {
-        const wchar_t* kCfgKey = L"Software\\TaskbarLite";
-        const wchar_t* kLegacyCfgKey = L"Software\\ClearTaskbar";
         const wchar_t* kRunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-        const wchar_t* kRunValue = L"TaskbarLite";
-        const wchar_t* kReadyEventName = L"Local\\TaskbarLiteSetupReady";
-        const wchar_t* kLegacyRunValue = L"ClearTaskbar";
-
-        const DWORD kPreviewClear = 0;
-        const DWORD kPreviewGray = 1;
-        const DWORD kPreviewColor = 2;
-
-        const DWORD kModeLite = 0;
-        const DWORD kModeFull = 1;
+        const wchar_t* kRunValue = L"LiteTaskbar";
+        const wchar_t* kLegacyRun1 = L"TaskbarLite";
+        const wchar_t* kLegacyRun2 = L"ClearTaskbar";
+        const wchar_t* kReadyEventName = L"Local\\LiteTaskbarSetupReady";
 
         void Log(const char* fmt, ...)
         {
@@ -48,40 +38,14 @@ namespace winrt::TaskbarLiteSetup::implementation
 
             wchar_t path[MAX_PATH];
             if (!GetTempPathW(MAX_PATH, path)) return;
-            if (wcscat_s(path, MAX_PATH, L"TaskbarLiteSetup.log") != 0) return;
+            if (wcscat_s(path, MAX_PATH, L"LiteTaskbarSetup.log") != 0) return;
             HANDLE f = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                                    OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (f == INVALID_HANDLE_VALUE) return;
-            DWORD w;
+            DWORD w = 0;
             WriteFile(f, buf, (DWORD)lstrlenA(buf), &w, nullptr);
             WriteFile(f, "\r\n", 2, &w, nullptr);
             CloseHandle(f);
-        }
-
-        DWORD ReadDwordKey(const wchar_t* key, const wchar_t* name)
-        {
-            DWORD value = 0, size = sizeof(value), type = 0;
-            if (RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_DWORD, &type, &value, &size) == ERROR_SUCCESS)
-                return value;
-            return 0xFFFFFFFF;      // sentinel: not present
-        }
-
-        DWORD ReadDword(const wchar_t* name, DWORD fallback)
-        {
-            const DWORD value = ReadDwordKey(kCfgKey, name);
-            if (value != 0xFFFFFFFF) return value;
-            const DWORD legacy = ReadDwordKey(kLegacyCfgKey, name);
-            return legacy != 0xFFFFFFFF ? legacy : fallback;
-        }
-
-        bool WriteDword(const wchar_t* name, DWORD value)
-        {
-            HKEY key = nullptr;
-            if (RegCreateKeyExW(HKEY_CURRENT_USER, kCfgKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS)
-                return false;
-            const LONG rc = RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof(value));
-            RegCloseKey(key);
-            return rc == ERROR_SUCCESS;
         }
 
         bool RunValueExists(const wchar_t* name)
@@ -101,22 +65,30 @@ namespace winrt::TaskbarLiteSetup::implementation
             return dir;
         }
 
+        std::wstring FindEngineExe()
+        {
+            const std::wstring local = ModuleDir() + L"LiteTaskbar.exe";
+            if (GetFileAttributesW(local.c_str()) != INVALID_FILE_ATTRIBUTES) return local;
+            const std::wstring dev = ModuleDir() + L"..\\..\\..\\LiteTaskbar.exe";
+            if (GetFileAttributesW(dev.c_str()) != INVALID_FILE_ATTRIBUTES) return dev;
+            return local;
+        }
+
         bool RunAtLogin()
         {
-            return RunValueExists(kRunValue) || RunValueExists(kLegacyRunValue);
+            return RunValueExists(kRunValue) || RunValueExists(kLegacyRun1) || RunValueExists(kLegacyRun2);
         }
 
         bool SetRunAtLogin(bool on, DWORD mode)
         {
-            if (!on)
-            {
+            if (!on) {
                 const LONG rc = RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kRunValue);
-                RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kLegacyRunValue);
+                RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kLegacyRun1);
+                RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kLegacyRun2);
                 return rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND;
             }
-
-            const wchar_t* suffix = mode == kModeFull ? L" --background" : L" --startup";
-            const std::wstring command = L"\"" + ModuleDir() + L"TaskbarLite.exe\"" + suffix;
+            const wchar_t* suffix = mode == MODE_FULL ? L" --background" : L" --startup";
+            const std::wstring command = L"\"" + FindEngineExe() + L"\"" + suffix;
             HKEY key = nullptr;
             if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS)
                 return false;
@@ -125,28 +97,23 @@ namespace winrt::TaskbarLiteSetup::implementation
                                            static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
             RegCloseKey(key);
             if (rc != ERROR_SUCCESS) return false;
-
-            RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kLegacyRunValue);
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kLegacyRun1);
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kLegacyRun2);
             return true;
         }
 
-        // Applies what was just written, without a console window.
-        void ApplyNow()
+        void RunEngine(const wchar_t* args)
         {
-            const std::wstring exe = ModuleDir() + L"TaskbarLite.exe";
+            const std::wstring exe = FindEngineExe();
             STARTUPINFOW si = { sizeof(si) };
             PROCESS_INFORMATION pi = {};
-            std::wstring cmdline = L"\"" + exe + L"\" --startup";
+            std::wstring cmdline = L"\"" + exe + L"\" " + args;
             if (CreateProcessW(exe.c_str(), cmdline.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
-                               nullptr, nullptr, &si, &pi))
-            {
-                // Not waited for: the window closes at once and TaskbarLite.exe finishes alone.
+                               nullptr, nullptr, &si, &pi)) {
                 CloseHandle(pi.hThread);
                 CloseHandle(pi.hProcess);
-            }
-            else
-            {
-                Log("TaskbarLite.exe did not start (%lu)", GetLastError());
+            } else {
+                Log("LiteTaskbar.exe did not start (%lu)", GetLastError());
             }
         }
 
@@ -185,115 +152,110 @@ namespace winrt::TaskbarLiteSetup::implementation
         Log("---- setup start");
         InitializeComponent();
 
-        // Modern edge-to-edge title bar: our header row is the drag region.
-        try
-        {
+        try {
             ExtendsContentIntoTitleBar(true);
             SetTitleBar(TitleBarArea());
-        }
-        catch (...)
-        {
-            Log("custom title bar unavailable");
-        }
+        } catch (...) {}
 
-        try
-        {
-            if (auto tb = AppWindow().TitleBar())
-            {
+        try {
+            if (auto tb = AppWindow().TitleBar()) {
                 tb.PreferredTheme(Microsoft::UI::Windowing::TitleBarTheme::Dark);
                 const auto transparent = Microsoft::UI::Colors::Transparent();
                 tb.ButtonBackgroundColor(transparent);
                 tb.ButtonInactiveBackgroundColor(transparent);
             }
-        }
-        catch (...)
-        {
-            Log("title bar theme unavailable");
-        }
+        } catch (...) {}
 
-        try
-        {
-            SystemBackdrop(MicaBackdrop{});
-        }
-        catch (...)
-        {
-            Log("mica backdrop unavailable");
-        }
+        try { SystemBackdrop(MicaBackdrop{}); } catch (...) {}
 
-        try
-        {
-            // Resize takes physical pixels; scale the layout's size by the display's DPI.
+        try {
             const double scale = GetDpiForSystem() / 96.0;
-            this->AppWindow().Resize({ static_cast<int32_t>(1080 * scale), static_cast<int32_t>(780 * scale) });
-        }
-        catch (...)
-        {
-            Log("window resize unavailable");
-        }
+            this->AppWindow().Resize({ static_cast<int32_t>(1080 * scale), static_cast<int32_t>(800 * scale) });
+        } catch (...) {}
 
-        // --- state from the registry -----------------------------------------------------
-        const DWORD savedColour = ReadDword(L"TaskbarColor", 0x000000) & 0xFFFFFF;
-        const DWORD savedOpacity = ReadDword(L"TaskbarOpacity", 0);
-        const bool savedSeparatorRemoved = ReadDword(L"RemoveSeparator", 1) != 0;
-        DWORD savedPreviewMode = ReadDword(L"PreviewMode", kPreviewGray);
-        if (savedPreviewMode != kPreviewClear && savedPreviewMode != kPreviewColor) savedPreviewMode = kPreviewGray;
-        const DWORD savedPreviewColour = ReadDword(L"PreviewColor", 0x000000) & 0xFFFFFF;
-        const DWORD savedPreviewOpacity = ReadDword(L"PreviewOpacity", 100);
-        const DWORD savedMode = ReadDword(L"BackgroundMode", kModeLite);
-        const bool savedMenuColour = ReadDword(L"MenuMode", 0) == 1;
-        const DWORD savedMenuRgb = ReadDword(L"MenuColor", 0x202020) & 0xFFFFFF;
-        const DWORD savedMenuOpacity = ReadDword(L"MenuOpacity", 100);
+        // Load the user's real desktop wallpaper into the live preview (falls back to gradient).
+        try {
+            wchar_t wall[MAX_PATH] = {};
+            if (!ExpandEnvironmentStringsW(L"%APPDATA%\\Microsoft\\Windows\\Themes\\TranscodedWallpaper", wall, MAX_PATH) ||
+                GetFileAttributesW(wall) == INVALID_FILE_ATTRIBUTES) {
+                SystemParametersInfoW(SPI_GETDESKWALLPAPER, MAX_PATH, wall, 0);
+            }
+            if (wall[0] && GetFileAttributesW(wall) != INVALID_FILE_ATTRIBUTES) {
+                Media::Imaging::BitmapImage img;
+                img.DecodePixelWidth(640);
+                img.UriSource(Windows::Foundation::Uri(wall));
+                PreviewWallpaper().Source(img);
+            }
+        } catch (...) {}
 
-        TaskbarClear().IsChecked(savedOpacity == 0);
-        TaskbarColourOption().IsChecked(savedOpacity > 0);
+        const BarSettings s = LoadSettings();
 
-        TaskbarColourPicker().Color(ColorOf(savedColour, 255));
-        Opacity().Value(savedOpacity == 0 ? 60 : savedOpacity);
-        ColourBox().Visibility(savedOpacity > 0 ? Visibility::Visible : Visibility::Collapsed);
+        ShapeWindows().IsChecked(s.shape == SHAPE_WINDOWS);
+        ShapeFloating().IsChecked(s.shape == SHAPE_FLOATING);
+        ShapeIslands().IsChecked(s.shape == SHAPE_ISLANDS);
 
-        Separator().IsOn(savedSeparatorRemoved);
+        MaterialCombo().SelectedIndex(s.material <= MATERIAL_SOLID ? static_cast<int32_t>(s.material) : MATERIAL_CLEAR);
+        TintAccentToggle().IsOn(s.tintAccent);
+        TintColourPicker().Color(ColorOf(s.tintColor, 255));
+        TintStrength().Value(s.tintStrength);
 
-        PreviewClear().IsChecked(savedPreviewMode == kPreviewClear);
-        PreviewGray().IsChecked(savedPreviewMode == kPreviewGray);
-        PreviewColourOption().IsChecked(savedPreviewMode == kPreviewColor);
-        PreviewColourPicker().Color(ColorOf(savedPreviewColour, 255));
-        PreviewOpacity().Value(savedPreviewOpacity <= 100 ? savedPreviewOpacity : 100);
-        PreviewColourBox().Visibility(savedPreviewMode == kPreviewColor ? Visibility::Visible : Visibility::Collapsed);
+        TaskbarColourPicker().Color(ColorOf(s.taskbarColor, 255));
+        Opacity().Value(s.taskbarOpacity);
+        Separator().IsOn(s.removeSeparator);
 
-        MenuDefault().IsChecked(!savedMenuColour);
-        MenuColourOption().IsChecked(savedMenuColour);
-        MenuColourPicker().Color(ColorOf(savedMenuRgb, 255));
-        MenuOpacity().Value(savedMenuOpacity <= 100 ? savedMenuOpacity : 100);
-        MenuColourBox().Visibility(savedMenuColour ? Visibility::Visible : Visibility::Collapsed);
+        IndicatorWindows().IsChecked(s.indicator == INDICATOR_WINDOWS);
+        IndicatorWide().IsChecked(s.indicator == INDICATOR_WIDE);
+        IndicatorDot().IsChecked(s.indicator == INDICATOR_DOT);
+        TimeOnlyToggle().IsOn(s.timeOnly);
+        SemiboldClockToggle().IsOn(s.semiboldClock);
 
-        ModeLite().IsChecked(savedMode != kModeFull);
-        ModeFull().IsChecked(savedMode == kModeFull);
+        PreviewClear().IsChecked(s.previewMode == PREVIEW_CLEAR);
+        PreviewGray().IsChecked(s.previewMode == PREVIEW_WINDOWS);
+        PreviewColourOption().IsChecked(s.previewMode == PREVIEW_COLOR);
+        PreviewColourPicker().Color(ColorOf(s.previewColor, 255));
+        PreviewOpacity().Value(s.previewOpacity);
 
+        MenuDefault().IsChecked(!s.menuColor);
+        MenuColourOption().IsChecked(s.menuColor);
+        MenuColourPicker().Color(ColorOf(s.menuRgb, 255));
+        MenuOpacity().Value(s.menuOpacity);
+
+        ModeLite().IsChecked(s.runMode != MODE_FULL);
+        ModeFull().IsChecked(s.runMode == MODE_FULL);
         Startup().IsOn(RunAtLogin());
 
+        UpdateVisibility();
         UpdateSwatches();
         UpdateLabels();
         UpdatePreview();
         UpdateFooter();
         m_loading = false;
 
-        Log("window shown: #%06X at %lu%%, separator %s, preview %lu #%06X %lu%%, mode %s",
-            (unsigned)savedColour, (unsigned)savedOpacity, savedSeparatorRemoved ? "removed" : "kept",
-            (unsigned)savedPreviewMode, (unsigned)savedPreviewColour, (unsigned)savedPreviewOpacity,
-            savedMode == kModeFull ? "full" : "lite");
-
-        // Tell TaskbarLite.exe the window is really up. Without this it cannot tell a started
-        // setup app from one that died on a missing dependency.
-        if (HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, kReadyEventName))
-        {
+        if (HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, kReadyEventName)) {
             SetEvent(ready);
             CloseHandle(ready);
         }
     }
 
+    void MainWindow::UpdateVisibility()
+    {
+        if (!MaterialCombo()) return;
+        const int mat = MaterialCombo().SelectedIndex();
+        TintBox().Visibility(mat == MATERIAL_TINTED ? Visibility::Visible : Visibility::Collapsed);
+        TintColourRow().Visibility(!TintAccentToggle().IsOn() ? Visibility::Visible : Visibility::Collapsed);
+        ColourBox().Visibility(mat == MATERIAL_SOLID ? Visibility::Visible : Visibility::Collapsed);
+        Separator().Visibility(ShapeWindows().IsChecked().GetBoolean() ? Visibility::Visible : Visibility::Collapsed);
+        PreviewColourBox().Visibility(PreviewColourOption().IsChecked().GetBoolean() ? Visibility::Visible : Visibility::Collapsed);
+        MenuColourBox().Visibility(MenuColourOption().IsChecked().GetBoolean() ? Visibility::Visible : Visibility::Collapsed);
+    }
+
     void MainWindow::UpdateSwatches()
     {
         if (!TaskbarSwatch()) return;
+
+        const DWORD tint = RgbOf(TintColourPicker().Color());
+        TintSwatch().Background(BrushOf(tint, 255));
+        TintHex().Text(HexOf(tint));
 
         const DWORD taskbar = RgbOf(TaskbarColourPicker().Color());
         TaskbarSwatch().Background(BrushOf(taskbar, 255));
@@ -311,6 +273,7 @@ namespace winrt::TaskbarLiteSetup::implementation
     void MainWindow::UpdateLabels()
     {
         if (!OpacityValue()) return;
+        TintStrengthValue().Text(std::to_wstring(static_cast<int>(TintStrength().Value() + 0.5)) + L"%");
         OpacityValue().Text(std::to_wstring(static_cast<int>(Opacity().Value() + 0.5)) + L"%");
         PreviewOpacityValue().Text(std::to_wstring(static_cast<int>(PreviewOpacity().Value() + 0.5)) + L"%");
         MenuOpacityValue().Text(std::to_wstring(static_cast<int>(MenuOpacity().Value() + 0.5)) + L"%");
@@ -320,53 +283,92 @@ namespace winrt::TaskbarLiteSetup::implementation
     {
         if (!PreviewPopup()) return;
 
-        // Taskbar strip.
-        const bool solid = TaskbarColourOption().IsChecked().GetBoolean();
-        const DWORD taskbarRgb = RgbOf(TaskbarColourPicker().Color());
-        const BYTE taskbarAlpha = solid
-            ? static_cast<BYTE>(Opacity().Value() * 255.0 / 100.0 + 0.5)
-            : 0;
-        if (taskbarAlpha)
-            PreviewTaskbar().Background(BrushOf(taskbarRgb, taskbarAlpha));
-        else
-            PreviewTaskbar().Background(Brush{ nullptr });
-        PreviewSeparator().Visibility(Separator().IsOn() ? Visibility::Collapsed : Visibility::Visible);
+        const int mat = MaterialCombo().SelectedIndex();
+        const bool isFloating = ShapeFloating().IsChecked().GetBoolean();
+        const bool isIslands = ShapeIslands().IsChecked().GetBoolean();
 
-        // Hover popup.
+        Brush barBrush{ nullptr };
+        if (mat == MATERIAL_WINDOWS) {
+            barBrush = BrushOf(0x202020, 210);
+        } else if (mat == MATERIAL_ACRYLIC) {
+            barBrush = BrushOf(0x202020, 155);
+        } else if (mat == MATERIAL_TINTED) {
+            const DWORD rgb = TintAccentToggle().IsOn() ? 0x0078D4 : RgbOf(TintColourPicker().Color());
+            const BYTE a = static_cast<BYTE>(90 + TintStrength().Value() * 1.4);
+            barBrush = BrushOf(rgb, a);
+        } else if (mat == MATERIAL_SOLID) {
+            const BYTE a = static_cast<BYTE>(Opacity().Value() * 255.0 / 100.0 + 0.5);
+            if (a > 0) barBrush = BrushOf(RgbOf(TaskbarColourPicker().Color()), a);
+        }
+
+        if (isIslands) {
+            PreviewTaskbar().Visibility(Visibility::Collapsed);
+            PreviewIslandApps().Visibility(Visibility::Visible);
+            PreviewIslandTray().Visibility(Visibility::Visible);
+            PreviewIslandApps().Background(barBrush);
+            PreviewIslandTray().Background(barBrush);
+        } else {
+            PreviewTaskbar().Visibility(Visibility::Visible);
+            PreviewIslandApps().Visibility(Visibility::Collapsed);
+            PreviewIslandTray().Visibility(Visibility::Collapsed);
+            PreviewTaskbar().Background(barBrush);
+            if (isFloating) {
+                PreviewTaskbar().CornerRadius({ 8, 8, 8, 8 });
+                PreviewTaskbar().Margin({ 8, 4, 8, 4 });
+                PreviewTaskbar().BorderThickness({ 1, 1, 1, 1 });
+                PreviewTaskbar().BorderBrush(BrushOf(0x757575, 102));
+                PreviewSeparator().Visibility(Visibility::Collapsed);
+            } else {
+                PreviewTaskbar().CornerRadius({ 0, 0, 0, 0 });
+                PreviewTaskbar().Margin({ 0, 0, 0, 0 });
+                PreviewTaskbar().BorderThickness({ 0, 0, 0, 0 });
+                PreviewSeparator().Visibility(Separator().IsOn() ? Visibility::Collapsed : Visibility::Visible);
+            }
+        }
+
+        // Indicator preview
+        if (IndicatorWide().IsChecked().GetBoolean()) {
+            PreviewIndicator().Width(18);
+            PreviewIndicator().Height(3);
+            PreviewIndicator().CornerRadius({ 1.5, 1.5, 1.5, 1.5 });
+        } else if (IndicatorDot().IsChecked().GetBoolean()) {
+            PreviewIndicator().Width(5);
+            PreviewIndicator().Height(5);
+            PreviewIndicator().CornerRadius({ 2.5, 2.5, 2.5, 2.5 });
+        } else {
+            PreviewIndicator().Width(12);
+            PreviewIndicator().Height(3);
+            PreviewIndicator().CornerRadius({ 1.5, 1.5, 1.5, 1.5 });
+        }
+
+        // Clock preview
+        const auto fw = SemiboldClockToggle().IsOn() ? Windows::UI::Text::FontWeight{ 600 } : Windows::UI::Text::FontWeight{ 400 };
+        PreviewTime().FontWeight(fw);
+        PreviewDate().FontWeight(fw);
+        PreviewDate().Visibility(TimeOnlyToggle().IsOn() ? Visibility::Collapsed : Visibility::Visible);
+
+        // Hover popup
         const bool clear = PreviewClear().IsChecked().GetBoolean();
         const bool gray = PreviewGray().IsChecked().GetBoolean();
         DWORD rgb = 0x2B2B2B;
         BYTE alpha = 0;
         std::wstring label = L"Clear (see-through)";
-
-        if (gray)
-        {
-            rgb = 0x2B2B2B;
+        if (gray) {
             alpha = 170;
             label = L"Windows default";
-        }
-        else if (!clear)
-        {
+        } else if (!clear) {
             rgb = RgbOf(PreviewColourPicker().Color());
             alpha = static_cast<BYTE>(PreviewOpacity().Value() * 255.0 / 100.0 + 0.5);
             label = HexOf(rgb) + L"  ·  " + std::to_wstring(static_cast<int>(PreviewOpacity().Value() + 0.5)) + L"%";
         }
-
-        if (alpha)
-            PreviewPopup().Background(BrushOf(rgb, alpha));
-        else
-            PreviewPopup().Background(Brush{ nullptr });
+        PreviewPopup().Background(alpha ? BrushOf(rgb, alpha) : Brush{ nullptr });
         PreviewModeText().Text(label);
 
-        // Right-click menu: Windows' dark acrylic reads as this grey.
-        if (MenuColourOption().IsChecked().GetBoolean())
-        {
+        // Right-click menu
+        if (MenuColourOption().IsChecked().GetBoolean()) {
             const BYTE menuAlpha = static_cast<BYTE>(MenuOpacity().Value() * 255.0 / 100.0 + 0.5);
-            PreviewMenu().Background(menuAlpha ? BrushOf(RgbOf(MenuColourPicker().Color()), menuAlpha)
-                                               : Brush{ nullptr });
-        }
-        else
-        {
+            PreviewMenu().Background(menuAlpha ? BrushOf(RgbOf(MenuColourPicker().Color()), menuAlpha) : Brush{ nullptr });
+        } else {
             PreviewMenu().Background(BrushOf(0x2C2C2C, 235));
         }
     }
@@ -375,22 +377,43 @@ namespace winrt::TaskbarLiteSetup::implementation
     {
         if (!FooterNote()) return;
         FooterNote().Text(ModeFull().IsChecked().GetBoolean()
-                              ? L"Full mode: one small tray app keeps the look applied."
-                              : L"Lite mode: nothing stays running.");
+                              ? L"Full mode: one minimal tray app keeps the look applied."
+                              : L"Lite mode: zero background processes.");
     }
 
-    void MainWindow::OnModeChanged(IInspectable const&, RoutedEventArgs const&)
+    void MainWindow::OnShapeChanged(IInspectable const&, RoutedEventArgs const&)
     {
-        if (!ModeFull() || m_loading) return;
-        UpdateFooter();
+        if (m_loading) return;
+        UpdateVisibility();
+        UpdatePreview();
     }
 
-    void MainWindow::OnTaskbarModeChanged(IInspectable const&, RoutedEventArgs const&)
+    void MainWindow::OnMaterialChanged(IInspectable const&, SelectionChangedEventArgs const&)
     {
-        if (!ColourBox()) return;
-        const bool solid = TaskbarColourOption().IsChecked().GetBoolean();
-        ColourBox().Visibility(solid ? Visibility::Visible : Visibility::Collapsed);
-        if (!m_loading) UpdatePreview();
+        if (m_loading) return;
+        UpdateVisibility();
+        UpdatePreview();
+    }
+
+    void MainWindow::OnTintAccentToggled(IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_loading) return;
+        UpdateVisibility();
+        UpdatePreview();
+    }
+
+    void MainWindow::OnTintColourChanged(IInspectable const&, ColorChangedEventArgs const&)
+    {
+        if (m_loading) return;
+        UpdateSwatches();
+        UpdatePreview();
+    }
+
+    void MainWindow::OnTintStrengthChanged(IInspectable const&, Primitives::RangeBaseValueChangedEventArgs const&)
+    {
+        if (m_loading) return;
+        UpdateLabels();
+        UpdatePreview();
     }
 
     void MainWindow::OnTaskbarColourChanged(IInspectable const&, ColorChangedEventArgs const&)
@@ -407,12 +430,29 @@ namespace winrt::TaskbarLiteSetup::implementation
         UpdatePreview();
     }
 
+    void MainWindow::OnSeparatorToggled(IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_loading) return;
+        UpdatePreview();
+    }
+
+    void MainWindow::OnIndicatorChanged(IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_loading) return;
+        UpdatePreview();
+    }
+
+    void MainWindow::OnClockChanged(IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_loading) return;
+        UpdatePreview();
+    }
+
     void MainWindow::OnPreviewModeChanged(IInspectable const&, RoutedEventArgs const&)
     {
-        if (!PreviewColourBox()) return;
-        const bool colour = PreviewColourOption().IsChecked().GetBoolean();
-        PreviewColourBox().Visibility(colour ? Visibility::Visible : Visibility::Collapsed);
-        if (!m_loading) UpdatePreview();
+        if (m_loading) return;
+        UpdateVisibility();
+        UpdatePreview();
     }
 
     void MainWindow::OnPreviewColourChanged(IInspectable const&, ColorChangedEventArgs const&)
@@ -431,10 +471,9 @@ namespace winrt::TaskbarLiteSetup::implementation
 
     void MainWindow::OnMenuModeChanged(IInspectable const&, RoutedEventArgs const&)
     {
-        if (!MenuColourBox()) return;
-        MenuColourBox().Visibility(MenuColourOption().IsChecked().GetBoolean() ? Visibility::Visible
-                                                                               : Visibility::Collapsed);
-        if (!m_loading) UpdatePreview();
+        if (m_loading) return;
+        UpdateVisibility();
+        UpdatePreview();
     }
 
     void MainWindow::OnMenuColourChanged(IInspectable const&, ColorChangedEventArgs const&)
@@ -451,54 +490,79 @@ namespace winrt::TaskbarLiteSetup::implementation
         UpdatePreview();
     }
 
+    void MainWindow::OnModeChanged(IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_loading) return;
+        UpdateFooter();
+    }
+
     void MainWindow::OnStartupToggled(IInspectable const&, RoutedEventArgs const&)
     {
         if (!Startup() || m_loading) return;
         const bool on = Startup().IsOn();
-        const DWORD mode = ModeFull().IsChecked().GetBoolean() ? kModeFull : kModeLite;
-        Log("startup: %s", SetRunAtLogin(on, mode) ? (on ? "on" : "off") : "FAILED");
+        const DWORD mode = ModeFull().IsChecked().GetBoolean() ? MODE_FULL : MODE_LITE;
+        SetRunAtLogin(on, mode);
+    }
+
+    void MainWindow::OnRestoreDefaults(IInspectable const&, RoutedEventArgs const&)
+    {
+        if (m_loading) return;
+        BarSettings s;
+        s.material = MATERIAL_WINDOWS;
+        s.shape = SHAPE_WINDOWS;
+        s.removeSeparator = false;
+        s.indicator = INDICATOR_WINDOWS;
+        s.timeOnly = false;
+        s.semiboldClock = false;
+        s.previewMode = PREVIEW_WINDOWS;
+        s.menuColor = false;
+        s.runMode = MODE_LITE;
+        SaveSettings(s);
+        SetRunAtLogin(false, MODE_LITE);
+        RunEngine(L"--off");
+        Close();
     }
 
     void MainWindow::OnApply(IInspectable const&, RoutedEventArgs const&)
     {
         if (m_loading) return;
 
-        const bool solid = TaskbarColourOption().IsChecked().GetBoolean();
-        const DWORD rgb = RgbOf(TaskbarColourPicker().Color());
-        const DWORD alpha = solid ? static_cast<DWORD>(Opacity().Value() + 0.5) : 0;
+        BarSettings s;
+        s.shape = ShapeFloating().IsChecked().GetBoolean() ? SHAPE_FLOATING
+                : ShapeIslands().IsChecked().GetBoolean() ? SHAPE_ISLANDS : SHAPE_WINDOWS;
+        const int mat = MaterialCombo().SelectedIndex();
+        s.material = (mat >= 0 && mat <= MATERIAL_SOLID) ? static_cast<DWORD>(mat) : MATERIAL_CLEAR;
+        s.tintAccent = TintAccentToggle().IsOn();
+        s.tintColor = RgbOf(TintColourPicker().Color());
+        s.tintStrength = static_cast<DWORD>(TintStrength().Value() + 0.5);
+        s.taskbarColor = RgbOf(TaskbarColourPicker().Color());
+        s.taskbarOpacity = static_cast<DWORD>(Opacity().Value() + 0.5);
+        s.removeSeparator = Separator().IsOn();
 
-        const bool previewClear = PreviewClear().IsChecked().GetBoolean();
-        const bool previewColour = PreviewColourOption().IsChecked().GetBoolean();
-        const DWORD previewMode = previewClear ? kPreviewClear : previewColour ? kPreviewColor : kPreviewGray;
+        s.indicator = IndicatorWide().IsChecked().GetBoolean() ? INDICATOR_WIDE
+                    : IndicatorDot().IsChecked().GetBoolean() ? INDICATOR_DOT : INDICATOR_WINDOWS;
+        s.timeOnly = TimeOnlyToggle().IsOn();
+        s.semiboldClock = SemiboldClockToggle().IsOn();
 
-        WriteDword(L"TaskbarColor", rgb);
-        WriteDword(L"TaskbarOpacity", alpha);
-        WriteDword(L"RemoveSeparator", Separator().IsOn() ? 1u : 0u);
-        WriteDword(L"PreviewMode", previewMode);
-        WriteDword(L"PreviewColor", RgbOf(PreviewColourPicker().Color()));
-        WriteDword(L"PreviewOpacity", static_cast<DWORD>(PreviewOpacity().Value() + 0.5));
+        s.previewMode = PreviewClear().IsChecked().GetBoolean() ? PREVIEW_CLEAR
+                      : PreviewColourOption().IsChecked().GetBoolean() ? PREVIEW_COLOR : PREVIEW_WINDOWS;
+        s.previewColor = RgbOf(PreviewColourPicker().Color());
+        s.previewOpacity = static_cast<DWORD>(PreviewOpacity().Value() + 0.5);
 
-        WriteDword(L"MenuMode", MenuColourOption().IsChecked().GetBoolean() ? 1u : 0u);
-        WriteDword(L"MenuColor", RgbOf(MenuColourPicker().Color()));
-        WriteDword(L"MenuOpacity", static_cast<DWORD>(MenuOpacity().Value() + 0.5));
+        s.menuColor = MenuColourOption().IsChecked().GetBoolean();
+        s.menuRgb = RgbOf(MenuColourPicker().Color());
+        s.menuOpacity = static_cast<DWORD>(MenuOpacity().Value() + 0.5);
 
-        const DWORD mode = ModeFull().IsChecked().GetBoolean() ? kModeFull : kModeLite;
-        WriteDword(L"BackgroundMode", mode);
+        s.runMode = ModeFull().IsChecked().GetBoolean() ? MODE_FULL : MODE_LITE;
 
-        const bool startupOk = SetRunAtLogin(Startup().IsOn(), mode);
-        Log("apply: #%06X at %lu%%, separator %s, preview %lu #%06X %lu%%, mode %s, startup %s",
-            (unsigned)rgb, (unsigned)alpha, Separator().IsOn() ? "removed" : "kept",
-            (unsigned)previewMode, (unsigned)ReadDword(L"PreviewColor", 0),
-            (unsigned)ReadDword(L"PreviewOpacity", 100), mode == kModeFull ? "full" : "lite",
-            startupOk ? "ok" : "FAILED");
-
-        ApplyNow();
+        SaveSettings(s);
+        SetRunAtLogin(Startup().IsOn(), s.runMode);
+        RunEngine(L"--startup");
         Close();
     }
 
     void MainWindow::OnCancel(IInspectable const&, RoutedEventArgs const&)
     {
-        Log("setup: cancelled");
         Close();
     }
 }

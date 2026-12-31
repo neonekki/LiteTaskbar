@@ -13,20 +13,21 @@
 
   <PropertyGroup Label="Globals">
     <ProjectGuid>{4F1B2C7A-9A3E-42F5-9C61-6C1B8C2D5E10}</ProjectGuid>
-    <RootNamespace>TaskbarLiteSetup</RootNamespace>
-    <ProjectName>TaskbarLiteSetup</ProjectName>
+    <RootNamespace>LiteTaskbarSetup</RootNamespace>
+    <ProjectName>LiteTaskbarSetup</ProjectName>
     <MinimalCoreWin>true</MinimalCoreWin>
     <CppWinRTUsePrefixes>true</CppWinRTUsePrefixes>
     <DefaultLanguage>en-US</DefaultLanguage>
     <AppContainerApplication>false</AppContainerApplication>
     <WindowsAppSDKPackageVersion>2.7.0</WindowsAppSDKPackageVersion>
+    <ResolveNuGetPackages>false</ResolveNuGetPackages>
   </PropertyGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
 
   <PropertyGroup Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
-    <PlatformToolset>v145</PlatformToolset>
+    <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
     <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
     <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
     <WholeProgramOptimization Condition="'$(Configuration)'=='Release'">true</WholeProgramOptimization>
@@ -34,15 +35,11 @@
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
     <AppxPackage>false</AppxPackage>
-    <!-- Self-contained: the WinUI/Windows App SDK files ship beside the exe, so the setup window
-         starts on a machine that has no Windows App Runtime installed. -->
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
   </PropertyGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
 
-  <!-- The XAML compiler finds Windows.winmd through these two; the Windows App SDK targets otherwise
-       look them up in the registry, which newer SDKs no longer populate. -->
   <PropertyGroup>
     <WindowsSdkPath Condition="'$(WindowsSdkPath)' == '' and '$(WindowsSdkDir)' != ''">$(WindowsSdkDir)</WindowsSdkPath>
     <WindowsSdkPath Condition="'$(WindowsSdkPath)' == ''">$(WindowsSDK_InstallDir)</WindowsSdkPath>
@@ -50,7 +47,7 @@
 
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(IntDir)GeneratedXaml\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)..;$(IntDir)GeneratedXaml\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
@@ -67,8 +64,6 @@
   </ItemDefinitionGroup>
 
   <ItemGroup>
-    <!-- Only the components a WinUI window needs. The full WindowsAppSDK metapackage would drag in
-         Widgets, AI, ML and Search - about 50 MB of files this app never loads. -->
     <PackageReference Include="Microsoft.WindowsAppSDK.Base" Version="2.7.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.7.0" />
@@ -93,18 +88,11 @@
     <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" />
   </ItemGroup>
 
-  <!-- C++ projects do not run the assembly resolver that hands the XAML compiler its references, so add
-       the Windows SDK metadata plus the WinUI metadata explicitly. Without the WinUI winmd the compiler
-       resolves Window to the UWP type instead of Microsoft.UI.Xaml.Window. -->
   <PropertyGroup>
     <ManagedAssembly>false</ManagedAssembly>
-    <!-- C++ projects have no IntermediateOutputPath, so the markup compiler would otherwise write its
-         generated headers to a project-relative folder that nothing includes. -->
     <XamlGeneratedOutputPath>$(IntDir)GeneratedXaml\</XamlGeneratedOutputPath>
   </PropertyGroup>
 
-  <!-- Visual Studio's native XAML build rules normally invoke these two passes; they are not part of this
-       installation, so drive the Windows App SDK passes directly. -->
   <Target Name="_XamlCompile" BeforeTargets="ClCompile" DependsOnTargets="_AddXamlReferences;MarkupCompilePass1;MarkupCompilePass2">
     <ItemGroup>
       <ClCompile Include="$(XamlGeneratedOutputPath)*.g.cpp">
@@ -120,7 +108,6 @@
       <ReferencePath Include="@(_WinUIWinmd)" />
       <WinMDReferenceToCompile Include="@(_WinUIWinmd)" />
     </ItemGroup>
-    <Message Importance="high" Text="XAML metadata: @(_WinUIWinmd) | folder=$(_WinUIMetadataFolder) | cs=$([MSBuild]::Escape('@(CsWinRTInputs)'))" />
   </Target>
 
   <ItemGroup>
@@ -142,8 +129,6 @@
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 
-  <!-- App-local VC++ runtime. The setup exe links the dynamic CRT; shipping those DLLs beside it
-       is what lets the release folder start on a machine without the redistributable installed. -->
   <Target Name="_CopyVCRuntime" AfterTargets="Build" Condition="'$(VCToolsVersion)' != ''">
     <ItemGroup>
       <_VCRuntimeDll Include="$(VCInstallDir)Redist\MSVC\$(VCToolsVersion)\x64\Microsoft.VC*.CRT\*.dll" />

@@ -31,15 +31,15 @@ if (-not $SkipBuild) {
 
 if (-not (Test-Path $out)) { throw "build output not found: $out" }
 
-Copy-Item (Join-Path $root 'LiteTaskbar.exe') $out -Force
-Copy-Item (Join-Path $root 'LiteTaskbarTap.dll') $out -Force
-
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 
 $skip = '.pdb', '.lib', '.exp', '.obj', '.ilk'
 Get-ChildItem $out -File | Where-Object { $_.Extension -notin $skip } |
     Copy-Item -Destination $stage -Force
+# Always stage the freshly built engine and TAP (avoids lock if explorer has $out\LiteTaskbarTap.dll loaded).
+Copy-Item (Join-Path $root 'LiteTaskbar.exe') $stage -Force
+Copy-Item (Join-Path $root 'LiteTaskbarTap.dll') $stage -Force
 Get-ChildItem $out -Directory |
     Where-Object { $_.Name -notmatch '^[a-z]{2,3}(-[A-Za-z]{2,4})+$' -or $_.Name -ieq 'en-us' } |
     ForEach-Object { Copy-Item $_.FullName $stage -Recurse -Force }
